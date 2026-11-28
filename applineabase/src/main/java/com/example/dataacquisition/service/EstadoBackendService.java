@@ -137,6 +137,33 @@ public class EstadoBackendService {
         }
     }
 
+    /** Id de la última alarma vista para el globo de Windows (null = todavía no se miró). */
+    private Long ultimaAlarmaVista;
+
+    /**
+     * Globo de Windows en esta PC para las alarmas urgentes que abre el backend (las de los generadores: pérdida de red,
+     * paradas por protección...). Antes lo daba la lectura de la app al abrirlas; con la lectura apagada las abre el
+     * backend, que no tiene pantalla. Al arrancar no avisa de las que ya estaban.
+     */
+    @Scheduled(fixedDelay = 5_000, initialDelay = 5_000)
+    public void avisarUrgentesDelBackend() {
+        try {
+            if (ultimaAlarmaVista == null) {
+                ultimaAlarmaVista = eventos.findTopByOrderByIdDesc().map(AlarmaEvento::getId).orElse(0L);
+                return;
+            }
+            for (AlarmaEvento ev : eventos.findByIdGreaterThanAndUrgenteTrueOrderByIdAsc(ultimaAlarmaVista)) {
+                ultimaAlarmaVista = Math.max(ultimaAlarmaVista, ev.getId());
+                // Las que abre esta app ya avisan solas (backend fuera de línea, alarmas de planta).
+                if (ev.isActiva() && ev.getTipoAlarma() != null && ev.getTipoAlarma().deGenerador()) {
+                    bandeja.notificarUrgente(ev.getLineaMaquina(), ev.getMensaje());
+                }
+            }
+        } catch (Exception e) {
+            logger.warn("No se pudieron revisar las alarmas urgentes para el globo de Windows: {}", e.getMessage());
+        }
+    }
+
     private void abrirAlarma(LocalDateTime ahora) {
         if (eventos.findFirstByLineaMaquinaAndTipoAlarmaAndActivaTrue(LINEA, TipoAlarma.BACKEND_FUERA_DE_LINEA).isPresent()) return;
         String mensaje = "Backend recolector fuera de línea: no contesta, no se están guardando datos nuevos";

@@ -56,7 +56,18 @@ los eventos de red e interruptores y del selector (`RedControladorArchivo`, `Mod
 `RedControladorService` y `ModoFuncionamientoService` sin las alarmas de H2), sin probar con un corte real; criterio del
 usuario: el backend guarda todo lo necesario para que la app, al abrirse, tenga la informacion completa. La isla por el
 medidor del transformador (`IslaService`) queda en la app: los dos modelos tienen senales de red y solo sirve para lo
-guardado antes. Falta: alarmas de los generadores en la app a partir de lo anotado, captura al segundo y sirena.
+guardado antes. Tambien el 2026-11-18: alarmas de los generadores (`GeneradorAlarmasArchivo`; red y selector con su
+alarma) abiertas y cerradas por el backend en la tabla `alarma_evento` de la H2 (sin el globo de Windows), y captura al
+segundo y sirena en el backend (`CapturaSegundoService`, `SirenaService`, tic propio `TicSegundo`; la sirena es la unica
+escritura del backend). La configuracion la sigue guardando la app en generador-config.json y avisa al backend
+(`/api/sirena/recargar`, `/api/captura/recargar`); Silenciar, Probar, Guardar ahora y los estados pasan por
+`BackendCliente` de la app (`/api/sirena/*`, `/api/captura/*`, solo desde la misma PC). Sin probar en planta.
+Prueba del 2026-11-20 con los dos generadores (arranques 734 y 143, alarmas Wrn Stop fail y Sd Start Fail del GenPower,
+resumen de red del Caterpillar): el backend anoto y abrio/cerro todo bien. Despues (2026-11-20): `estado\generadores` del
+backend (`EstadoGeneradoresArchivo`: interruptores segun el controlador, isla, selector y lista de alarmas de cada
+generador en cada lectura), que la app lee con la lectura apagada (`EstadoGeneradoresBackend`) para la franja de isla o
+sin red de Generadores, la hora de la isla en Transformadores y la cantidad de alarmas en las pestanas; y el globo de
+Windows de las alarmas urgentes de generadores que abre el backend (`EstadoBackendService.avisarUrgentesDelBackend`).
 
 Fecha como fecha (decidido 2026-11-17): SQLite no tiene tipo fecha; recomienda texto `AAAA-MM-DD HH:MM:SS` (sqlite.org,
 Datatypes 2.2) y sus funciones no aceptan `DD-MM-AAAA`. No se convierten los archivos actuales: la correccion se hace en

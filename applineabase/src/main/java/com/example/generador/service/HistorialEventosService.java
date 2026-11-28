@@ -68,6 +68,11 @@ public class HistorialEventosService {
     }
 
     private final Map<String, Estado> estados = new ConcurrentHashMap<>();
+    private final EstadoGeneradoresBackend estadoBackend;
+
+    public HistorialEventosService(EstadoGeneradoresBackend estadoBackend) {
+        this.estadoBackend = estadoBackend;
+    }
 
     public static String ruta() {
         return RutaArchivosEnergia.BASE_PATH + "\\generador\\eventos";
@@ -208,6 +213,8 @@ public class HistorialEventosService {
      * generador que no está en pantalla.
      */
     public List<String> alarmasActivas(String generador) {
+        // Con la lectura de la app apagada, las que vio el backend en su última lectura (estado\generadores).
+        if (estadoBackend.activo()) return estadoBackend.alarmas(generador);
         Estado e = estados.get(generador);
         return e == null || e.alarmas == null ? List.of() : List.copyOf(e.alarmas);
     }

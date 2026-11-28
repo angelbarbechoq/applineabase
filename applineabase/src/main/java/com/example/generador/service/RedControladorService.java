@@ -78,16 +78,22 @@ public class RedControladorService {
     private final HistorialEventosService historial;
     private final AlarmaEventoRepository eventoRepository;
     private final AlarmaTrayNotifierService trayNotifier;
+    private final EstadoGeneradoresBackend estadoBackend;
 
     public RedControladorService(HistorialEventosService historial, AlarmaEventoRepository eventoRepository,
-                                 AlarmaTrayNotifierService trayNotifier) {
+                                 AlarmaTrayNotifierService trayNotifier, EstadoGeneradoresBackend estadoBackend) {
         this.historial = historial;
         this.eventoRepository = eventoRepository;
         this.trayNotifier = trayNotifier;
+        this.estadoBackend = estadoBackend;
     }
 
-    /** Estado de los interruptores del generador según la última lectura de fondo (null = todavía no se leyó). */
+    /**
+     * Estado de los interruptores del generador según la última lectura de fondo (null = todavía no se leyó). Con la
+     * lectura de la app apagada, el que dejó el backend en {@code estado\generadores}.
+     */
     public EstadoActual estadoActual(String generador) {
+        if (estadoBackend.activo()) return estadoBackend.red(generador);
         Previo p = previos.get(generador);
         return p == null || p.estado == null ? null : new EstadoActual(p.estado, p.nombre, p.desde, p.enIsla, p.mcb,
                 Boolean.TRUE.equals(p.selectorIsla));

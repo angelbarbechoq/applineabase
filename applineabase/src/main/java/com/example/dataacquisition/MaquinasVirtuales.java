@@ -11,6 +11,8 @@ public final class MaquinasVirtuales {
 
     public static final String TEMPERATURA_AGUA = "TemperaturaAgua";
     public static final String TEMPERATURA_AMBIENTE = "TemperaturaAmbiente";
+    /** Temperatura del aeropuerto de Cuenca (METAR SECU) bajada de internet, ver TemperaturaAeropuertoService. */
+    public static final String TEMPERATURA_AEROPUERTO = "TemperaturaAeropuerto";
     public static final String KWH_PLANTA_1 = "KWhPlanta1";
 
     private MaquinasVirtuales() {

@@ -77,6 +77,13 @@
             <artifactId>sqlite-jdbc</artifactId>
             <version>3.46.1.0</version>
         </dependency>
+        <!-- Lectura de los informes .xls (Excel 97-2003) que exporta SolisCloud (planta solar Llacao).
+             Los .xlsx se leen sin librerías (ZIP + XML), como el resto de los Excel de la app. -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi</artifactId>
+            <version>5.4.1</version>
+        </dependency>
         <!-- Modbus (TCP, RTU, RTU sobre TCP, UDP; todas las funciones y códigos de excepción).
              Se excluye su binding de log: la app ya usa Logback vía Spring Boot. -->
         <dependency>

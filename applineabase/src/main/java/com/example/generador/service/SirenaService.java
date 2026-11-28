@@ -3,6 +3,7 @@ package com.example.generador.service;
 import com.example.alarmas.model.AlarmaEvento;
 import com.example.alarmas.model.TipoAlarma;
 import com.example.alarmas.repository.AlarmaEventoRepository;
+import com.example.dataacquisition.service.BackendCliente;
 import com.example.dataacquisition.service.ConfigLoaderService;
 import com.example.dataacquisition.service.ModbusTcpConexion;
 import jakarta.annotation.PreDestroy;
@@ -65,6 +66,10 @@ import java.util.regex.Pattern;
  * Direcciones: en el LOGO! la memoria V 0.0 - 850.7 es "Bob. 1 - 6808" de lectura y escritura (Espacio dir. Modbus de su
  * configuración); V0.0 es la bobina 1, o sea la dirección 0 en el cable: V1.0 = 8 y V1.1 = 9. Se pueden cambiar en
  * generador-config.json (bloque "sirena": un nombre como "V1.0" o el número de dirección).
+ * <p>
+ * Con la lectura de la app apagada (app.adquisicion.habilitada=false) la sirena la maneja el backend recolector: esta clase
+ * sigue guardando la configuración en generador-config.json (y le avisa al backend que la vuelva a leer), y el estado,
+ * Silenciar y Probar se le piden al backend.
  */
 @Service
 public class SirenaService {
@@ -125,6 +130,7 @@ public class SirenaService {
 
     private final ConfigLoaderService configLoader;
     private final AlarmaEventoRepository eventos;
+    private final BackendCliente backend;
     private final ExecutorService hilos = Executors.newVirtualThreadPerTaskExecutor();
     private final AtomicBoolean ocupado = new AtomicBoolean();
 
@@ -160,9 +166,10 @@ public class SirenaService {
     private Boolean escrito, leidoActivar, leidoDesactivar;
     private long escritoMs;
 
-    public SirenaService(ConfigLoaderService configLoader, AlarmaEventoRepository eventos) {
+    public SirenaService(ConfigLoaderService configLoader, AlarmaEventoRepository eventos, BackendCliente backend) {
         this.configLoader = configLoader;
         this.eventos = eventos;
+        this.backend = backend;
     }
 
     // ================= Configuración =================
@@ -234,6 +241,14 @@ public class SirenaService {
         configLoader.saveGeneradorSirena(m);
         cfg = c;
         cfgMs = System.currentTimeMillis();
+        if (backend.remoto()) {
+            try {
+                backend.post("/api/sirena/recargar");
+            } catch (Exception e) {
+                // Queda guardado: el backend lo vuelve a leer solo cada 30 s.
+                logger.warn("Sirena: no se pudo avisar al backend del cambio ({}); lo toma en menos de 30 s", e.getMessage());
+            }
+        }
     }
 
     private static ConfigSirena con(ConfigSirena c, boolean habilitada, int silencioMinutos, List<CorteProgramado> cortes) {
@@ -307,6 +322,10 @@ public class SirenaService {
      * alarma o se corrigen todas antes, el silencio se anula (ver {@link #ciclo()}). Sin nada sonando no hace nada.
      */
     public synchronized void silenciar() {
+        if (backend.remoto()) {
+            backend.post("/api/sirena/silenciar");
+            return;
+        }
         if (suenan.isEmpty()) return;
         silenciadas = new HashSet<>(suenan);
         silencioHasta = System.currentTimeMillis() + config().silencioMinutos() * 60_000L;
@@ -315,6 +334,10 @@ public class SirenaService {
 
     /** Prende la sirena {@link #PRUEBA_MS} ms para probarla junto con el cableado, aunque esté deshabilitada. */
     public synchronized void probar() {
+        if (backend.remoto()) {
+            backend.post("/api/sirena/probar");
+            return;
+        }
         pruebaHasta = System.currentTimeMillis() + PRUEBA_MS;
         logger.info("Sirena: prueba ({} ms)", PRUEBA_MS);
         // El ciclo la escribe en el próximo segundo.
@@ -563,7 +586,19 @@ public class SirenaService {
 
     // ================= Para la pantalla =================
 
+    /** Estado que da el backend; si no contesta, la configuración local con el motivo en lugar del estado del LOGO!. */
+    private Estado estadoDelBackend() {
+        try {
+            return backend.json().treeToValue(backend.get("/api/sirena/estado"), Estado.class);
+        } catch (Exception e) {
+            ConfigSirena c = config();
+            return new Estado(c.habilitada(), c.ip(), true, false, e.getMessage(), c.entradaActivar(), c.entradaDesactivar(),
+                    false, false, false, false, false, false, 0, c.silencioMinutos(), false, false, false, "", "", "", null, null);
+        }
+    }
+
     public synchronized Estado estado() {
+        if (backend.remoto()) return estadoDelBackend();
         ConfigSirena c = config();
         long ahora = System.currentTimeMillis();
         boolean enUso = c.habilitada() || ahora < pruebaHasta || Boolean.TRUE.equals(escrito);

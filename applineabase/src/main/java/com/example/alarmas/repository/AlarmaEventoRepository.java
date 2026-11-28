@@ -17,6 +17,9 @@ public interface AlarmaEventoRepository extends JpaRepository<AlarmaEvento, Long
     List<AlarmaEvento> findByTipoAlarmaAndActivaTrue(TipoAlarma tipoAlarma);
 
     List<AlarmaEvento> findAllByOrderByFechaInicioDesc();
+    /** Las urgentes guardadas después de este id (las que abre el backend, para el globo de Windows). */
+    List<AlarmaEvento> findByIdGreaterThanAndUrgenteTrueOrderByIdAsc(Long id);
+    Optional<AlarmaEvento> findTopByOrderByIdDesc();
     List<AlarmaEvento> findByFechaInicioAfterOrderByFechaInicioDesc(LocalDateTime fechaInicio);
     List<AlarmaEvento> findByActivaTrueOrderByFechaInicioDesc();
     List<AlarmaEvento> findByLineaMaquinaOrderByFechaInicioDesc(String lineaMaquina);

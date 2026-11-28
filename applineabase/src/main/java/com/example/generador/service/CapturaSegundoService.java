@@ -1,6 +1,7 @@
 package com.example.generador.service;
 
 import com.example.dataacquisition.RutaArchivosEnergia;
+import com.example.dataacquisition.service.BackendCliente;
 import com.example.dataacquisition.service.ModbusTcpConexion;
 import com.example.generador.model.Generador;
 import com.example.generador.model.LecturaGenerador;
@@ -60,6 +61,10 @@ import static com.example.generador.model.ParametroGenerador.*;
  * <p>
  * Archivo {@code C:\LineaBaseX\generador\capturas}: tabla {@code capturas} (una fila por captura) y {@code muestras}
  * (una fila por segundo y generador).
+ * <p>
+ * Con la lectura de la app apagada (app.adquisicion.habilitada=false) la captura la hace el backend recolector: aquí se
+ * guarda "capturaAlSegundo" en generador-config.json y se le avisa al backend; "Guardar ahora", lo que hay en memoria y la
+ * captura en curso se le piden al backend; la lista, el gráfico y el borrado siguen leyendo el archivo.
  */
 @Service
 public class CapturaSegundoService {
@@ -123,6 +128,7 @@ public class CapturaSegundoService {
 
     private final GeneradoresConfigService config;
     private final SirenaService sirena;
+    private final BackendCliente backend;
     private final Map<String, Deque<Muestra>> memoria = new ConcurrentHashMap<>();
     private final Map<String, Muestra> anterior = new ConcurrentHashMap<>();
     private final Map<String, ModbusTcpConexion> conexiones = new ConcurrentHashMap<>();
@@ -138,9 +144,10 @@ public class CapturaSegundoService {
     private volatile boolean encendida;
     private volatile boolean estadoLeido;
 
-    public CapturaSegundoService(GeneradoresConfigService config, SirenaService sirena) {
+    public CapturaSegundoService(GeneradoresConfigService config, SirenaService sirena, BackendCliente backend) {
         this.config = config;
         this.sirena = sirena;
+        this.backend = backend;
     }
 
     public static String ruta() {
@@ -361,6 +368,10 @@ public class CapturaSegundoService {
 
     /** Guarda a mano los últimos 10 minutos de los dos generadores (botón del administrador). Devuelve el id. */
     public synchronized long guardarAhora(String usuario) throws SQLException {
+        if (backend.remoto()) {
+            return backend.post("/api/captura/guardar?usuario="
+                    + java.net.URLEncoder.encode(usuario, java.nio.charset.StandardCharsets.UTF_8)).path("id").asLong();
+        }
         List<Muestra> todas = new ArrayList<>();
         memoria.values().forEach(todas::addAll);
         if (todas.isEmpty()) throw new SQLException("todavía no hay lecturas al segundo en memoria");
@@ -373,6 +384,7 @@ public class CapturaSegundoService {
     }
 
     public boolean encendida() {
+        if (backend.remoto()) return config.capturaAlSegundo();
         if (!estadoLeido) {
             encendida = config.capturaAlSegundo();
             estadoLeido = true;
@@ -386,6 +398,15 @@ public class CapturaSegundoService {
      */
     public synchronized void encender(boolean si) throws SQLException {
         config.guardarCapturaAlSegundo(si);
+        if (backend.remoto()) {
+            try {
+                backend.post("/api/captura/recargar");
+            } catch (Exception e) {
+                // Queda guardado: el backend lo vuelve a leer solo cada minuto.
+                logger.warn("Captura al segundo: no se pudo avisar al backend ({}); lo toma en menos de 1 min", e.getMessage());
+            }
+            return;
+        }
         encendida = si;
         estadoLeido = true;
         configLeida = 0;
@@ -404,12 +425,28 @@ public class CapturaSegundoService {
 
     /** Motivo de la captura que se está juntando (se guarda al completarse); null si no hay ninguna. */
     public synchronized String enCurso() {
+        if (backend.remoto()) {
+            try {
+                com.fasterxml.jackson.databind.JsonNode n = backend.get("/api/captura/estado").path("enCurso");
+                return n.isTextual() ? n.asText() : null;
+            } catch (Exception e) {
+                return null;
+            }
+        }
         return activa == null ? null : fecha(activa.disparo).format(FECHA) + " · " + String.join("; ", activa.motivos);
     }
 
     /** Segundos que hay en memoria de cada generador (para la pantalla). */
     public Map<String, Integer> enMemoria() {
         Map<String, Integer> r = new LinkedHashMap<>();
+        if (backend.remoto()) {
+            try {
+                backend.get("/api/captura/estado").path("enMemoria").properties().forEach(e -> r.put(e.getKey(), e.getValue().asInt()));
+            } catch (Exception e) {
+                // sin el backend no hay memoria que mostrar
+            }
+            return r;
+        }
         memoria.forEach((g, cola) -> r.put(g, cola.size()));
         return r;
     }

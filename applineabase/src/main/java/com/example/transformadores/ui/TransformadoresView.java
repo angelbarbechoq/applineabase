@@ -5,6 +5,7 @@ import com.example.generador.model.Generador;
 import com.example.generador.model.MetaImportacionRed;
 import com.example.generador.service.GeneradorService;
 import com.example.security.LineaAccessService;
+import com.example.solar.service.PlantaSolarService;
 import com.example.transformadores.service.TransformadoresService;
 import com.example.transformadores.service.TransformadoresService.EstadoGenerador;
 import com.example.transformadores.service.TransformadoresService.Foto;
@@ -13,6 +14,7 @@ import com.example.transformadores.service.TransformadoresService.Medicion;
 import com.example.transformadores.service.TransformadoresService.TransformadorAhora;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vaadin.flow.component.AttachEvent;
+import com.vaadin.flow.component.ClientCallable;
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.html.Div;
@@ -26,6 +28,7 @@ import com.vaadin.flow.router.Route;
 import com.vaadin.flow.shared.Registration;
 import jakarta.annotation.security.PermitAll;
 
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -46,8 +49,10 @@ import java.util.regex.Pattern;
 @PermitAll
 public class TransformadoresView extends VerticalLayout implements BeforeEnterObserver {
 
-    private static final String SCRIPT = leerRecurso("/transformadores/unifilar-transformadores.js");
+    private static final String SCRIPT = leerRecurso("/transformadores/unifilar-transformadores.js")
+            + "\n" + leerRecurso("/solar/planta-solar.js");
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TransformadoresView.class);
     private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss");
     private static final int POLL_MS = 15000, POLL_MS_APP = 30000;
     /** Colores de los generadores, en el orden de generador-config.json (mismos que Analisis). */
@@ -61,15 +66,17 @@ public class TransformadoresView extends VerticalLayout implements BeforeEnterOb
     private final TransformadoresService service;
     private final GeneradorService generadorService;
     private final LineaAccessService lineaAccessService;
+    private final PlantaSolarService plantaSolar;
     private final Span lectura = new Span();
     private final Div unifilar = new Div();
     private Registration pollRegistration;
 
     public TransformadoresView(TransformadoresService service, GeneradorService generadorService,
-                               LineaAccessService lineaAccessService) {
+                               LineaAccessService lineaAccessService, PlantaSolarService plantaSolar) {
         this.service = service;
         this.generadorService = generadorService;
         this.lineaAccessService = lineaAccessService;
+        this.plantaSolar = plantaSolar;
         setSizeFull();
         setPadding(true);
         setSpacing(true);
@@ -104,11 +111,43 @@ public class TransformadoresView extends VerticalLayout implements BeforeEnterOb
     private void refrescar() {
         Foto f = service.leer();
         lectura.setText("Última lectura " + f.leido().format(HORA));
+        String solar;
         try {
-            unifilar.getElement().executeJs(SCRIPT + "\nwindow.UnifilarTransformadores.render(this, JSON.parse($0));",
-                    JSON.writeValueAsString(datos(f)));
+            solar = JSON.writeValueAsString(plantaSolar.resumen());
+        } catch (Exception ex) {
+            log.warn("Planta solar: no se pudo armar el resumen: {}", ex.toString());
+            solar = "{\"kwp\":" + PlantaSolarService.KWP + "}";
+        }
+        try {
+            // Después del unifilar, la rama de la planta solar (la ventana pide sus datos a datosSolar y curvaSolar).
+            unifilar.getElement().executeJs(SCRIPT + "\nwindow.UnifilarTransformadores.render(this, JSON.parse($0));"
+                            + "\nwindow.PlantaSolar.rama(this, JSON.parse($1), $2);",
+                    JSON.writeValueAsString(datos(f)), solar, getElement());
         } catch (Exception ex) {
             unifilar.getElement().setText("No se pudo armar el diagrama: " + ex.getMessage());
+        }
+    }
+
+    /** Ventana de la planta solar: todo menos las curvas de 5 minutos (las lee de los Excel, en memoria). */
+    @ClientCallable
+    public String datosSolar() {
+        try {
+            return JSON.writeValueAsString(plantaSolar.ventana());
+        } catch (Exception ex) {
+            log.warn("Planta solar: no se pudieron armar los datos de la ventana: {}", ex.toString());
+            return "{\"inversores\":[],\"dias\":[],\"empresa\":[],\"errores\":[\"No se pudieron leer los datos: "
+                    + String.valueOf(ex.getMessage()).replace("\"", "'") + "\"]}";
+        }
+    }
+
+    /** Potencia cada 5 minutos de un día ("2026-11-27"). */
+    @ClientCallable
+    public String curvaSolar(String fecha) {
+        try {
+            return JSON.writeValueAsString(plantaSolar.curva(LocalDate.parse(fecha)));
+        } catch (Exception ex) {
+            log.warn("Planta solar: no se pudo armar la curva del {}: {}", fecha, ex.toString());
+            return "{}";
         }
     }
 

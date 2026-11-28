@@ -5,6 +5,7 @@ import com.example.base.model.GraficaModel;
 import com.example.dataacquisition.MaquinasVirtuales;
 import com.example.dataacquisition.service.ConfigLoaderService;
 import com.example.dataacquisition.service.PLCDataQueryService;
+import com.example.dataacquisition.service.TemperaturaAeropuertoService;
 import com.example.security.LineaAccessService;
 import com.vaadin.flow.component.AttachEvent;
 import com.example.lotes.service.CatalogoProductosService;
@@ -46,6 +47,7 @@ public class ChartsView extends VerticalLayout {
     private final LineaAccessService lineaAccessService;
     private final PLCDataQueryService plcDataQueryService;
     private final AlarmaConfigRepository alarmaConfigRepository;
+    private final TemperaturaAeropuertoService temperaturaAeropuerto;
     private final CatalogoProductosService catalogoProductos;
     private final LotesService lotesService;
     private final LineaBaseProductoService lineaBaseProducto;
@@ -92,7 +94,9 @@ public class ChartsView extends VerticalLayout {
     public ChartsView(ConfigLoaderService configLoaderService, LineaAccessService lineaAccessService,
                        PLCDataQueryService plcDataQueryService, AlarmaConfigRepository alarmaConfigRepository,
                        CatalogoProductosService catalogoProductos, LotesService lotesService,
-                       LineaBaseProductoService lineaBaseProducto) {
+                       LineaBaseProductoService lineaBaseProducto,
+                       TemperaturaAeropuertoService temperaturaAeropuerto) {
+        this.temperaturaAeropuerto = temperaturaAeropuerto;
         this.catalogoProductos = catalogoProductos;
         this.lineaBaseProducto = lineaBaseProducto;
         this.lotesService = lotesService;
@@ -314,19 +318,24 @@ public class ChartsView extends VerticalLayout {
         return panel;
     }
 
-    // ================= Temperatura (Agua + Ambiente) =================
+    // ================= Temperatura (Agua + Ambiente + Aeropuerto) =================
+
+    private static final String[] SERIES_TEMPERATURA = {"Temperatura Agua", "Temperatura Ambiente", "Estación Cuenca (SECU)\\nAeropuerto Mariscal Lamar"};
+    // "\\n" en Java = \n en el texto JS = salto de línea dentro del texto JS de amCharts (nombre en la leyenda y el tooltip en dos renglones).
+    // La estación solo reporta de 06:00 a 23:00 (el aeropuerto no emite METAR de noche): de madrugada no hay puntos.
 
     private VerticalLayout crearPanelTemperatura() {
         VerticalLayout panel = new VerticalLayout();
         panel.setSizeFull();
         panel.setPadding(false);
 
-        graficaTemperatura = new GraficaModel(2);
-        graficaTemperatura.setSeriesNames(new String[]{"Temperatura Agua", "Temperatura Ambiente"});
+        graficaTemperatura = new GraficaModel(3);
+        graficaTemperatura.setSeriesNames(SERIES_TEMPERATURA);
         graficaTemperatura.setUnidad("°C");
         // Ambiente en magenta para distinguirla de Agua a simple vista; con 2 series hace falta
         // leyenda (identidad por color, no solo por tooltip).
-        graficaTemperatura.setColoresPersonalizados(new String[]{"0x29b6f6", "0xe87ba4"});
+        // Aeropuerto en verde oliva: tercera medición, bajada de internet (una por hora).
+        graficaTemperatura.setColoresPersonalizados(new String[]{"0x29b6f6", "0xe87ba4", "0x6b8e23"});
         graficaTemperatura.setMostrarLeyenda(true);
 
         temperaturaMensajeSpan = new Span();
@@ -348,14 +357,16 @@ public class ChartsView extends VerticalLayout {
         try {
             List<Map<String, Object>> datosAgua = plcDataQueryService.getTodayKWhDataByMaquina(MaquinasVirtuales.TEMPERATURA_AGUA);
             List<Map<String, Object>> datosAmbiente = plcDataQueryService.getTodayKWhDataByMaquina(MaquinasVirtuales.TEMPERATURA_AMBIENTE);
+            // Una lectura por hora, con su propia hora: queda en filas propias (las otras dos series sin dato ahí).
+            List<Map<String, Object>> datosAeropuerto = temperaturaAeropuerto.lecturasDeHoy();
 
-            if (datosAgua.isEmpty() && datosAmbiente.isEmpty()) {
+            if (datosAgua.isEmpty() && datosAmbiente.isEmpty() && datosAeropuerto.isEmpty()) {
                 temperaturaMensajeSpan.setText("No hay datos de temperatura para la fecha actual");
                 getElement().executeJs(graficaTemperatura.getInitScript2("chartdiv_temperatura"));
             } else {
                 GraficaModel.ResultadoGrafica resultado = graficaTemperatura.graficarSeriesCrudasAlineadas(
-                        "chartdiv_temperatura", List.of(datosAgua, datosAmbiente),
-                        new String[]{"Temperatura Agua", "Temperatura Ambiente"}, 30.0, true);
+                        "chartdiv_temperatura", List.of(datosAgua, datosAmbiente, datosAeropuerto),
+                        SERIES_TEMPERATURA, 30.0, true);
                 getElement().executeJs(resultado.script());
                 temperaturaMensajeSpan.setText("");
             }
@@ -381,6 +392,10 @@ public class ChartsView extends VerticalLayout {
         getElement().executeJs(construirScriptSSESerie(
                 baseUrl + "/api/plc/stream/TemperaturaAmbiente", "sensorUpdate", "chartdiv_temperatura",
                 1, "data.valor", "eventSourceTempAmbiente", "temperaturaAmbiente", null, "derivadaTemperaturaAmbiente"));
+        // Aeropuerto: la guarda el backend; TemperaturaAeropuertoService publica cada fila nueva de hoy.
+        getElement().executeJs(construirScriptSSESerie(
+                baseUrl + "/api/plc/stream/" + MaquinasVirtuales.TEMPERATURA_AEROPUERTO, "sensorUpdate", "chartdiv_temperatura",
+                2, "data.valor", "eventSourceTempAeropuerto", null, null, null));
     }
 
     // ================= PF general (KWhPlanta1) =================
